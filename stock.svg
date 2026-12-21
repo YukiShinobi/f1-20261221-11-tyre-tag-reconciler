@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="150" viewBox="0 0 780 150" font-family="monospace" fill="#fff5eb">
+<rect width="780" height="150" rx="12" fill="#110d11"/>
+<text x="26" y="34" font-size="17">CAR 07  /  AFTER RECHECK</text>
+<path stroke="#5c1228" stroke-width="70" d="M24 93H160M173 93H309M322 93H458M471 93H607M620 93H756"/>
+<g font-size="21" font-weight="bold" text-anchor="middle">
+<text x="92" y="88">S1</text><text x="241" y="88">H1</text><text x="390" y="88">I1</text><text x="539" y="88">S2</text><text x="688" y="88">H2</text>
+<g font-size="15" font-weight="normal">
+<text x="92" y="112">Fresh</text><text x="241" y="112">Fresh</text><text x="390" y="112">Fresh</text><text x="539" y="112">4 laps</text><text x="688" y="112" font-weight="bold" fill="#ff789b">FR hold</text>
+</g></g></svg>
