@@ -1,0 +1,10 @@
+[
+  {
+    "stops": [1],
+    "compounds": ["soft", "hard"],
+    "ledger": [
+      {"lap": 1, "wear_age": 0, "compound": "soft"},
+      {"lap": 2, "wear_age": 0, "compound": "hard"}
+    ]
+  }
+]
