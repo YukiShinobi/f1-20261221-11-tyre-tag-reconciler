@@ -40,3 +40,15 @@ python tyres.py allocation.csv recheck.csv --car 07 --plans local-data/plans.jso
 Check each command succeeds before continuing. Run the regular simulator with its full ledger. The first ranked strategy picks **S1 on lap 1 and I1 on lap 5**. The [public demo](https://yuki-motorsport-lab.vercel.app/#strategy) illustrates the weather assumption separately.
 
 Compound names must match exactly. The export caps each model at its configured limit, three sets and available fresh inventory. A specified used start requires a matching age and contributes one additional eligible set within those caps. The simulator checks model feasibility. The pick list matches fitments to distinct eligible sets in set ID order, using the same scan round. It does not reserve stock, certify a tyre or approve a fitment.
+
+## Recheck the actual sets at garage handover
+
+```sh
+python tyres.py allocation.csv recheck.csv --car 07 --dispatch synthetic-dispatch-plan.json > fitments.json
+python tyres.py allocation.csv recheck.csv --verify-dispatch fitments.json
+python tyres.py allocation.csv practice.csv --verify-dispatch fitments.json
+```
+
+The short synthetic plan uses S1 for lap 1 and H1 for lap 2. The final command simulates a failed handover using the practice scan as the incoming round. It returns exit 1, with swapped rear barcodes on S1 and the missing expected barcode 0007 on H1. The receipt records the original barcodes by corner. If the allocation is revised and a substitute set passes the latest scan, the original fitment still requires review. Changes to sets outside the receipt do not block handover.
+
+The hashes identify exact input bytes. A change in scan content does not prove when the garage scanned it. Staff should supply an independent scan round for real handover practice. This synthetic workflow and receipt format were developed with AI assistance.

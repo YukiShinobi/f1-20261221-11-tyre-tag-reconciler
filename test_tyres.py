@@ -1,7 +1,7 @@
 import unittest
 from pathlib import Path
 
-from tyres import changes, constrain, pick, reconcile
+from tyres import changes, constrain, make_dispatch, pick, reconcile, verify_dispatch
 
 
 def fixture(name):
@@ -98,3 +98,40 @@ class GarageTests(unittest.TestCase):
             pick(r, "07", dict(compounds=["soft"], stops=[], ledger=[None]))
         with self.assertRaises(ValueError):
             reconcile(ALLOCATION, GOOD.replace(b"FR", b"FF"))
+
+    def dispatch(self):
+        plan = dict(compounds=["soft", "hard"], stops=[1], ledger=[
+            dict(lap=1, wear_age=0, compound="soft"), dict(lap=2, wear_age=0, compound="hard")])
+        return make_dispatch(ALLOCATION, reconcile(ALLOCATION, GOOD), "07", plan)
+
+    def test_dispatch_recheck_blocks_both_planned_sets_with_corner_evidence(self):
+        receipt = self.dispatch()
+        clean = verify_dispatch(ALLOCATION, reconcile(ALLOCATION, GOOD), receipt)
+        self.assertTrue(clean["ready"])
+        self.assertFalse(clean["scan_content_changed"])
+        report = verify_dispatch(ALLOCATION, reconcile(ALLOCATION, BAD), receipt)
+        self.assertFalse(report["ready"])
+        self.assertTrue(report["scan_content_changed"])
+        self.assertEqual([row["set"] for row in report["fitments"]], ["S1", "H1"])
+        self.assertEqual(report["fitments"][0]["reasons"], ["scan_blocked"])
+        self.assertIn("missing", report["fitments"][1]["scan_issues"]["RR"]["reasons"])
+
+    def test_clean_scans_with_reassigned_barcodes_do_not_clear_old_dispatch(self):
+        new_allocation = ALLOCATION.replace(b"0007,hard", b"0097,hard")
+        new_scans = GOOD.replace(b"0007", b"0097")
+        report = verify_dispatch(new_allocation, reconcile(new_allocation, new_scans), self.dispatch())
+        self.assertTrue(report["allocation_changed"])
+        self.assertFalse(report["ready"])
+        self.assertEqual(report["fitments"][1]["reasons"], ["barcodes_changed"])
+        self.assertFalse(report["fitments"][1]["scan_issues"])
+
+    def test_unrelated_allocation_change_does_not_block_and_malformed_receipt_is_rejected(self):
+        data = ALLOCATION.replace(b"0017,hard,0,hold", b"0017,hard,0,clear")
+        current = reconcile(data, GOOD)
+        receipt = self.dispatch()
+        report = verify_dispatch(data, current, receipt)
+        self.assertTrue(report["allocation_changed"])
+        self.assertTrue(report["ready"])
+        receipt["fitments"][1]["set"] = receipt["fitments"][0]["set"]
+        with self.assertRaisesRegex(ValueError, "invalid dispatch fitment"):
+            verify_dispatch(data, current, receipt)

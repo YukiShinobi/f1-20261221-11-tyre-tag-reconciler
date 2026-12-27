@@ -170,6 +170,69 @@ def pick(report, car, plan):
     return picks
 
 
+def make_dispatch(data, report, car, plan):
+    """Record the exact four barcodes chosen for each stint."""
+    _, sets = allocation(data)
+    fitments = []
+    for row in pick(report, car, plan):
+        tyres = sets[car, row["set"]]["tyres"]
+        fitments.append(dict(row, barcodes={corner: tyres[corner]["barcode"]
+                                           for corner in CORNERS}))
+    return dict(version=1, car=car, allocation_sha256=report["allocation_sha256"],
+                scans_sha256=report["scans_sha256"], fitments=fitments)
+
+
+def verify_dispatch(data, report, dispatch):
+    """Recheck the original sets at handover without silently picking substitutes."""
+    if (not isinstance(dispatch, dict) or type(dispatch.get("version")) is not int
+            or dispatch["version"] != 1 or not isinstance(dispatch.get("car"), str)
+            or not isinstance(dispatch.get("fitments"), list)
+            or not 1 <= len(dispatch["fitments"]) <= 3
+            or any(not isinstance(dispatch.get(key), str)
+                   or not re.fullmatch(r"[0-9a-f]{64}", dispatch[key])
+                   for key in ("allocation_sha256", "scans_sha256"))):
+        raise ValueError("invalid dispatch receipt")
+    car = dispatch["car"]
+    _, allocation_sets = allocation(data)
+    by_set = {entry["set"]: entry for entry in report["sets"] if entry["car"] == car}
+    seen = set()
+    last_lap = 0
+    checks = []
+    for row in dispatch["fitments"]:
+        if not isinstance(row, dict):
+            raise ValueError("invalid dispatch fitment")
+        kit, lap, barcodes = (row.get(key) for key in ("set", "first_lap", "barcodes"))
+        if (not isinstance(kit, str) or kit in seen or type(lap) is not int
+                or not last_lap < lap <= 200 or (not checks and lap != 1)
+                or not isinstance(row.get("compound"), str) or type(row.get("age")) is not int
+                or not 0 <= row["age"] <= 199 or (checks and row["age"] != 0)
+                or not isinstance(barcodes, dict) or barcodes.keys() != set(CORNERS)
+                or any(not isinstance(tag, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", tag)
+                       for tag in barcodes.values())
+                or len(set(barcodes.values())) != len(CORNERS)):
+            raise ValueError("invalid dispatch fitment")
+        seen.add(kit)
+        last_lap = lap
+        current = by_set.get(kit)
+        reasons = []
+        if current is None:
+            reasons.append("set_removed")
+        else:
+            tyres = allocation_sets[car, kit]["tyres"]
+            if any(tyres[corner]["barcode"] != barcodes[corner] for corner in CORNERS):
+                reasons.append("barcodes_changed")
+            if any(row[k] != current[k] for k in ("age", "compound")):
+                reasons.append("set_metadata_changed")
+            if current["category"] == "blocked":
+                reasons.append("scan_blocked")
+        checks.append(dict(first_lap=lap, set=kit, reasons=reasons,
+                           scan_issues=current["issues"] if current else {}))
+    return dict(car=car, ready=all(not c["reasons"] for c in checks),
+                allocation_changed=dispatch["allocation_sha256"] != report["allocation_sha256"],
+                scan_content_changed=dispatch["scans_sha256"] != report["scans_sha256"],
+                fitments=checks)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("allocation", type=Path)
@@ -179,9 +242,13 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--scenario", type=Path)
     mode.add_argument("--plans", type=Path)
+    mode.add_argument("--dispatch", type=Path, help="make a dispatch receipt from ranked plans")
+    mode.add_argument("--verify-dispatch", type=Path, help="check a receipt using the supplied scans")
     args = parser.parse_args()
-    if bool(args.car) != bool(args.scenario or args.plans) or (args.previous and args.car):
-        parser.error("use --previous alone or --car with --scenario or --plans")
+    if bool(args.car) != bool(args.scenario or args.plans or args.dispatch):
+        parser.error("use --car with --scenario, --plans or --dispatch")
+    if args.previous and (args.car or args.verify_dispatch):
+        parser.error("--previous is a standalone comparison mode")
     try:
         data = args.allocation.read_bytes()
         result = reconcile(data, args.scans.read_bytes())
@@ -189,15 +256,21 @@ def main():
             result["changes"] = changes(reconcile(data, args.previous.read_bytes()), result)
         if args.scenario:
             result = constrain(result, args.car, json.loads(args.scenario.read_text("utf-8")))
-        if args.plans:
-            plans = json.loads(args.plans.read_text("utf-8"))
+        plans_path = args.plans or args.dispatch
+        if plans_path:
+            plans = json.loads(plans_path.read_text("utf-8"))
             if not isinstance(plans, list) or not plans:
                 raise ValueError("supply ranked simulator output")
-            result = pick(result, args.car, plans[0])
+            result = (make_dispatch(data, result, args.car, plans[0]) if args.dispatch
+                      else pick(result, args.car, plans[0]))
+        if args.verify_dispatch:
+            receipt = json.loads(args.verify_dispatch.read_text("utf-8"))
+            result = verify_dispatch(data, result, receipt)
         print(json.dumps(result, indent=2, allow_nan=False))
+        return int(bool(args.verify_dispatch and not result["ready"]))
     except (ValueError, csv.Error, OSError) as exc:
         parser.error(str(exc))
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
