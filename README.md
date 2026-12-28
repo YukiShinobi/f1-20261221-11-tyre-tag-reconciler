@@ -1,3 +1,5 @@
+> **Portfolio review — 28 December 2026:** The review binds a planned tyre fitment to corner-level dispatch evidence and returns a nonzero exit on a failed scan. It checks the boxed planned set against current allocation rather than trusting the barcode count. Implementation review: [#1](https://github.com/YukiShinobi/f1-20261221-11-tyre-tag-reconciler/pull/1). GitHub Actions passed for the reviewed heads at the time of this documentation update. Review changes are not part of the default branch until integrated.
+
 # Weekend tyre reconciliation
 
 A barcode count can look right even with both rear tyres swapped. This offline Python tool checks each scanned corner against its allocation and shows which sets can support a simulated strategy.
